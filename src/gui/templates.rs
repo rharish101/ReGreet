@@ -41,6 +41,7 @@ impl WidgetTemplate for Ui {
             gtk::Picture,
 
             /// Main login box
+            #[name = "login_frame"]
             add_overlay = &gtk::Frame {
                 set_halign: gtk::Align::Center,
                 set_valign: gtk::Align::Center,
@@ -172,6 +173,7 @@ impl WidgetTemplate for Ui {
             },
 
             /// Collection of widgets appearing at the bottom
+            #[name = "bottom_box"]
             add_overlay = &gtk::Box {
                 set_orientation: gtk::Orientation::Vertical,
                 set_halign: gtk::Align::Center,
@@ -223,5 +225,78 @@ impl WidgetTemplate for Ui {
                 },
             },
         }
+    }
+}
+
+impl Ui {
+    /// Put the existing overlay widgets into a shared vertical column.
+    pub fn use_left_column(&self) {
+        self.remove_overlay(&self.clock_frame);
+        self.remove_overlay(&self.login_frame);
+        self.remove_overlay(&self.bottom_box);
+
+        let column = gtk::CenterBox::new();
+        column.set_orientation(gtk::Orientation::Vertical);
+        column.set_halign(gtk::Align::Start);
+        column.set_valign(gtk::Align::Fill);
+        column.set_margin_start(15);
+        column.add_css_class("login-column");
+        column.set_start_widget(Some(&self.clock_frame));
+        column.set_center_widget(Some(&self.login_frame));
+        column.set_end_widget(Some(&self.bottom_box));
+
+        self.add_overlay(&column);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a graphical display"]
+    fn left_column_reparents_existing_widgets() {
+        gtk::init().unwrap();
+        let ui = Ui::init(());
+        let overlay = ui.upcast_ref::<gtk::Widget>();
+        for widget in [
+            ui.clock_frame.upcast_ref::<gtk::Widget>(),
+            ui.login_frame.upcast_ref(),
+            ui.bottom_box.upcast_ref(),
+        ] {
+            assert_eq!(widget.parent().as_ref(), Some(overlay));
+        }
+        let login_parent = ui.login_button.parent();
+        let reboot_parent = ui.reboot_button.parent();
+        let poweroff_parent = ui.poweroff_button.parent();
+
+        ui.use_left_column();
+
+        let column = ui
+            .clock_frame
+            .parent()
+            .unwrap()
+            .downcast::<gtk::CenterBox>()
+            .unwrap();
+        assert_eq!(column.parent().as_ref(), Some(overlay));
+        assert_eq!(column.orientation(), gtk::Orientation::Vertical);
+        assert_eq!(column.halign(), gtk::Align::Start);
+        assert_eq!(column.valign(), gtk::Align::Fill);
+        assert_eq!(
+            column.start_widget().as_ref(),
+            Some(ui.clock_frame.upcast_ref())
+        );
+        assert_eq!(
+            column.center_widget().as_ref(),
+            Some(ui.login_frame.upcast_ref())
+        );
+        assert_eq!(
+            column.end_widget().as_ref(),
+            Some(ui.bottom_box.upcast_ref())
+        );
+        assert_eq!(ui.login_button.parent(), login_parent);
+        assert_eq!(ui.reboot_button.parent(), reboot_parent);
+        assert_eq!(ui.poweroff_button.parent(), poweroff_parent);
+        assert_eq!(ui.background.parent().as_ref(), Some(overlay));
     }
 }

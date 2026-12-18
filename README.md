@@ -284,6 +284,7 @@ following can be configured:
 - How the background image fits the screen
 - Environment variables for created sessions
 - Greeting message
+- Layout (the default centered composition or a left-aligned vertical column)
 - Clock
 - GTK theme
 - Dark mode
@@ -304,6 +305,12 @@ ReGreet. For example, if you use Cage, check out the
 Sway, check out the
 [Sway wiki](https://github.com/swaywm/sway/wiki#configuration). If you use
 Hyprland, check out the [Hyprland wiki](https://wiki.hyprland.org/).
+
+To group the clock, login form and bottom actions into a shared vertical
+column, set `layout = "left-column"` under `[appearance]`. The default
+`"centered"` retains the existing independent centered widgets. Clock
+alignment applies within the column when this layout is selected. The
+column has the CSS class `.login-column` for further styling.
 
 ### Custom CSS
 
