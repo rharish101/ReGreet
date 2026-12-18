@@ -52,6 +52,12 @@ x11_prefix = [ "startx", "/usr/bin/env" ]
 # The message that initially displays on startup
 greeting_msg = "Welcome back!"
 
+# Layout of the clock, login form and bottom actions.
+# Available values: "centered" (default), "left-column".
+# With "left-column", the widgets share a vertical column at the start
+# of the window. Clock alignment is applied within the column.
+layout = "centered"
+
 [widget.clock]
 # Clock date & time format
 # See https://docs.rs/chrono/latest/chrono/format/strftime/index.html

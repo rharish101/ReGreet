@@ -14,7 +14,7 @@ use relm4::{
 };
 use tracing::{debug, info, warn};
 
-use crate::config::BgFit;
+use crate::config::{BgFit, Layout};
 
 use super::messages::{CommandMsg, InputMsg, UserSessInfo};
 use super::model::{Greeter, InputMode, Updates};
@@ -396,6 +396,10 @@ impl AsyncComponent for Greeter {
 
         widgets.ui.clock_frame.set_halign(clock_pos.halign);
         widgets.ui.clock_frame.set_valign(clock_pos.valign);
+
+        if model.config.layout() == Layout::LeftColumn {
+            widgets.ui.use_left_column();
+        }
 
         // Make the notification bar permanently visible, since it was made invisible during init.
         // The actual visuals are controlled by `InfoBar::set_revealed`.

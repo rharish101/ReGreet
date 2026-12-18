@@ -19,14 +19,26 @@ use crate::tomlutils::load_toml;
 pub struct AppearanceSettings {
     #[serde(default = "default_greeting_msg")]
     pub greeting_msg: String,
+    #[serde(default)]
+    pub layout: Layout,
 }
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
         AppearanceSettings {
             greeting_msg: default_greeting_msg(),
+            layout: Layout::default(),
         }
     }
+}
+
+/// Composition of the clock, login form and bottom actions.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    #[default]
+    Centered,
+    LeftColumn,
 }
 
 fn yes() -> bool {
@@ -184,7 +196,38 @@ impl Config {
         &self.appearance.greeting_msg
     }
 
+    pub fn layout(&self) -> Layout {
+        self.appearance.layout
+    }
+
     pub fn skip_selection(&self) -> bool {
         self.skip_selection
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_defaults_to_centered() {
+        assert_eq!(Config::default().layout(), Layout::Centered);
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.layout(), Layout::Centered);
+        let config: Config = toml::from_str("[appearance]\ngreeting_msg = 'Hello'").unwrap();
+        assert_eq!(config.layout(), Layout::Centered);
+    }
+
+    #[test]
+    fn layout_can_be_selected_explicitly() {
+        let config: Config = toml::from_str("[appearance]\nlayout = 'centered'").unwrap();
+        assert_eq!(config.layout(), Layout::Centered);
+        let config: Config = toml::from_str("[appearance]\nlayout = 'left-column'").unwrap();
+        assert_eq!(config.layout(), Layout::LeftColumn);
+    }
+
+    #[test]
+    fn invalid_layout_is_reported() {
+        assert!(toml::from_str::<Config>("[appearance]\nlayout = 'unknown'").is_err());
     }
 }
