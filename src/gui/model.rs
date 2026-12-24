@@ -5,6 +5,7 @@
 
 //! The main logic for the greeter
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -15,8 +16,9 @@ use greetd_ipc::{AuthMessageType, ErrorType, Response};
 use relm4::{
     AsyncComponentSender, Component, Controller,
     gtk::{
-        MessageType,
-        gdk::{Display, Monitor},
+        MediaFile, MediaStream, MessageType,
+        gdk::{Display, Monitor, Paintable, Texture},
+        gio::File,
         prelude::*,
     },
 };
@@ -33,6 +35,23 @@ use super::{
 };
 
 const NOTIF_CLEAR_DELAY: u64 = 5;
+
+/// Load a static image as a texture.
+///
+/// Returns `None` if the image is animated, in which case it should be played with GStreamer.
+pub(super) async fn load_image(path: &str) -> Result<Option<Texture>, Box<glycin::ErrorCtx>> {
+    let image = glycin::Loader::new(File::for_path(path))
+        .load()
+        .await
+        .map_err(Box::new)?;
+    let texture = image.next_frame().await.map_err(Box::new)?.texture();
+    if image.next_frame().await.is_ok() {
+        // Another frame available, so this image is animated; fall back to GStreamer.
+        Ok(None)
+    } else {
+        Ok(Some(texture))
+    }
+}
 
 #[derive(PartialEq)]
 pub(super) enum InputMode {
@@ -66,6 +85,11 @@ pub(super) struct Updates {
     pub(super) time: String,
     /// Monitor where the window is displayed
     pub(super) monitor: Option<Monitor>,
+    /// Background image/video; `None` means no background (the theme background is shown)
+    pub(super) background: Option<Paintable>,
+    /// Whether the next background change should be animated (crossfaded)
+    #[do_not_track]
+    pub(super) background_animate: bool,
 }
 
 impl Updates {
@@ -103,6 +127,14 @@ pub struct Greeter {
     pub(super) clock: Controller<Clock>,
     /// Has the first click of the login button been handled previously?
     first_login_handled: bool,
+    /// The session ID currently chosen in the sessions dropdown
+    selected_sess_id: Option<String>,
+    /// Path of the background that is currently shown or being loaded
+    bg_path: Option<String>,
+    /// Generation of the latest background request, used to discard stale loads
+    bg_generation: u64,
+    /// Already loaded backgrounds, keyed by their path
+    bg_cache: HashMap<String, Paintable>,
 }
 
 impl Greeter {
@@ -122,6 +154,8 @@ impl Greeter {
             tracker: 0,
             time: "".to_string(),
             monitor: None,
+            background: None,
+            background_animate: false,
         };
         let greetd_client = Arc::new(Mutex::new(
             GreetdClient::new(demo)
@@ -145,6 +179,10 @@ impl Greeter {
             demo,
             clock,
             first_login_handled: false,
+            selected_sess_id: None,
+            bg_path: None,
+            bg_generation: 0,
+            bg_cache: HashMap::new(),
         }
     }
 
@@ -445,6 +483,145 @@ impl Greeter {
             // Last session not found, so skip changing the session.
             info!("Last session for user '{username}' missing");
         };
+    }
+
+    /// Event handler for selecting a different session in the sessions dropdown
+    pub(super) fn session_change_handler(
+        &mut self,
+        sender: &AsyncComponentSender<Self>,
+        sess_id: Option<String>,
+    ) {
+        self.selected_sess_id = sess_id;
+        self.refresh_background(sender);
+    }
+
+    /// Load and show the background for the initial session, waiting until it's loaded.
+    ///
+    /// This is meant to be called during init, so that the first frame has the right background.
+    pub(super) async fn init_background(&mut self, sess_id: Option<String>) {
+        self.selected_sess_id = sess_id;
+        let Some(path) = self
+            .config
+            .get_background_for_session(self.selected_sess_id.as_deref())
+            .map(str::to_string)
+        else {
+            return;
+        };
+        debug!(
+            "Initial background for session {:?}: {path}",
+            self.selected_sess_id
+        );
+        self.bg_path = Some(path.clone());
+        let texture = load_image(&path).await.unwrap_or_else(|err| {
+            debug!("Couldn't load '{path}' as a static image ({err}), trying as a video");
+            None
+        });
+        self.background_loaded_handler(self.bg_generation, path, texture);
+    }
+
+    /// Show the background for the current session, loading it if needed.
+    ///
+    /// When the session is entered manually, the global background is used.
+    pub(super) fn refresh_background(&mut self, sender: &AsyncComponentSender<Self>) {
+        let sess_id = if self.updates.manual_sess_mode {
+            None
+        } else {
+            self.selected_sess_id.as_deref()
+        };
+        let path = self
+            .config
+            .get_background_for_session(sess_id)
+            .map(str::to_string);
+
+        if path == self.bg_path {
+            // Same background as the one shown or being loaded, so nothing to do.
+            return;
+        }
+        debug!("Switching background for session {sess_id:?} to: {path:?}");
+        self.bg_path.clone_from(&path);
+        // Invalidate any pending loads.
+        self.bg_generation += 1;
+
+        let Some(path) = path else {
+            self.show_background(None);
+            return;
+        };
+
+        if let Some(paintable) = self.bg_cache.get(&path).cloned() {
+            self.show_background(Some(paintable));
+            return;
+        }
+
+        let generation = self.bg_generation;
+        let cmd_sender = sender.command_sender().clone();
+        // Glycin's loader is run on the GTK main loop (it's async and doesn't block the UI).
+        relm4::spawn_local(async move {
+            let texture = match load_image(&path).await {
+                Ok(texture) => texture,
+                Err(err) => {
+                    debug!("Couldn't load '{path}' as a static image ({err}), trying as a video");
+                    None
+                }
+            };
+            cmd_sender.emit(CommandMsg::BackgroundLoaded {
+                generation,
+                path,
+                texture,
+            });
+        });
+    }
+
+    /// Handle a background that was loaded asynchronously.
+    pub(super) fn background_loaded_handler(
+        &mut self,
+        generation: u64,
+        path: String,
+        texture: Option<Texture>,
+    ) {
+        let paintable: Paintable = if let Some(texture) = texture {
+            texture.upcast()
+        } else {
+            if !Path::new(&path).is_file() {
+                warn!("Background file not found: {path}");
+            }
+            let media = MediaFile::for_filename(&path);
+            media.set_loop(true);
+            media.connect_error_notify(|media| {
+                if let Some(err) = media.error() {
+                    warn!("Couldn't play background as a video: {err}");
+                }
+            });
+            media.upcast()
+        };
+        self.bg_cache.insert(path.clone(), paintable.clone());
+
+        if generation != self.bg_generation {
+            debug!("Discarding stale background: {path}");
+            return;
+        }
+        self.show_background(Some(paintable));
+    }
+
+    /// Set the background to be shown by the view, pausing any previous video.
+    fn show_background(&mut self, paintable: Option<Paintable>) {
+        if let Some(media) = self
+            .updates
+            .background
+            .as_ref()
+            .and_then(|old| old.downcast_ref::<MediaStream>())
+        {
+            media.pause();
+        }
+        if let Some(media) = paintable
+            .as_ref()
+            .and_then(|new| new.downcast_ref::<MediaStream>())
+        {
+            media.play();
+        }
+        // The initial background is applied without animation during init (see `init_background`),
+        // so all later changes can be crossfaded.
+        self.updates.background_animate = true;
+        self.updates.set_background(paintable);
     }
 
     /// Event handler for clicking the "Login" button

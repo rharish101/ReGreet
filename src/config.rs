@@ -85,6 +85,9 @@ struct Background {
     path: Option<String>,
     #[serde(default)]
     fit: BgFit,
+    /// Per-session backgrounds, keyed by the session name shown in the sessions dropdown
+    #[serde(default)]
+    sessions: HashMap<String, String>,
 }
 
 /// Struct for various system commands
@@ -164,8 +167,24 @@ impl Config {
         &self.env
     }
 
-    pub fn get_background(&self) -> Option<&str> {
-        self.background.path.as_deref()
+    /// Get the background for the given session.
+    ///
+    /// The session name is first matched exactly, then case-insensitively, against the
+    /// `[background.sessions]` table. If no session is given or there's no match, the global
+    /// background path is returned.
+    pub fn get_background_for_session(&self, session: Option<&str>) -> Option<&str> {
+        let sessions = &self.background.sessions;
+        session
+            .and_then(|sess| {
+                sessions.get(sess).or_else(|| {
+                    sessions
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case(sess))
+                        .map(|(_, path)| path)
+                })
+            })
+            .map(String::as_str)
+            .or(self.background.path.as_deref())
     }
 
     pub fn get_background_fit(&self) -> &BgFit {

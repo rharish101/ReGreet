@@ -282,6 +282,7 @@ following can be configured:
 - Background image (supported formats depend on your installed GStreamer
   plugins)
 - How the background image fits the screen
+- Per-session backgrounds (crossfades when switching sessions)
 - Environment variables for created sessions
 - Greeting message
 - Clock

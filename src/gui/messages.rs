@@ -6,7 +6,7 @@
 
 use educe::Educe;
 use greetd_ipc::Response;
-use relm4::gtk::{ComboBoxText, Entry, glib::GString, prelude::*};
+use relm4::gtk::{ComboBoxText, Entry, gdk::Texture, glib::GString, prelude::*};
 
 #[derive(Debug)]
 /// Info about the current user and chosen session
@@ -52,6 +52,8 @@ pub enum InputMsg {
     Cancel,
     /// The current user was changed in the GUI.
     UserChanged(UserSessInfo),
+    /// The session chosen in the sessions dropdown was changed in the GUI.
+    SessionChanged(Option<GString>),
     /// Toggle manual entry of user.
     ToggleManualUser,
     /// Toggle manual entry of session.
@@ -70,4 +72,14 @@ pub enum CommandMsg {
     /// Notify the greeter that a monitor was removed.
     // The Gstring is the name of the display.
     MonitorRemoved(GString),
+    /// A background was loaded in the background.
+    BackgroundLoaded {
+        /// The background request generation; stale (superseded) requests are discarded.
+        generation: u64,
+        /// The path of the loaded background
+        path: String,
+        /// The loaded static image, or `None` if it's not a static image (eg. a video or an
+        /// animated image), in which case it should be played with GStreamer.
+        texture: Option<Texture>,
+    },
 }

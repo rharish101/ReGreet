@@ -36,9 +36,28 @@ impl WidgetTemplate for EntryLabel {
 impl WidgetTemplate for Ui {
     view! {
         gtk::Overlay {
-            /// Background image/video
+            // Background image/video: a stack of two pictures, so that switching between
+            // backgrounds (eg. when changing the session) can crossfade from the visible picture
+            // to the hidden one.
+            // The CSS classes allow styling the background, eg. `.background-picture { filter:
+            // blur(15px); }`.
             #[name = "background"]
-            gtk::Picture,
+            gtk::Stack {
+                add_css_class: "background-stack",
+                set_transition_type: gtk::StackTransitionType::Crossfade,
+                set_transition_duration: 400,
+                set_hhomogeneous: true,
+                set_vhomogeneous: true,
+
+                #[name = "background_a"]
+                gtk::Picture {
+                    add_css_class: "background-picture",
+                },
+                #[name = "background_b"]
+                gtk::Picture {
+                    add_css_class: "background-picture",
+                },
+            },
 
             /// Main login box
             add_overlay = &gtk::Frame {
