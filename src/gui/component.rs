@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use relm4::{
     AsyncComponentSender,
     component::{AsyncComponent, AsyncComponentParts},
-    gtk::{gdk::Texture, gio::File, glib::GString, prelude::*},
+    gtk::{gdk::Paintable, glib::GString, prelude::*},
     prelude::*,
 };
 use tracing::{debug, info, warn};
@@ -121,39 +121,28 @@ fn setup_users_sessions(model: &Greeter, widgets: &GreeterWidgets) {
     }
 }
 
-async fn load_image(path: &str) -> Result<Option<Texture>, Box<glycin::ErrorCtx>> {
-    // The `?` operator cannot automatically box custom errors inside async blocks in some cases,
-    // so we explicitly wrap the `glycin::ErrorCtx` in a `Box` using `.map_err(Box::new)`.
-    let image = glycin::Loader::new(File::for_path(path))
-        .load()
-        .await
-        .map_err(Box::new)?;
-
-    let texture = image.next_frame().await.map_err(Box::new)?.texture();
-
-    if image.next_frame().await.is_ok() {
-        // Another frame available, so this image is animated; fall back to GStreamer.
-        Ok(None)
+/// Show the given background, crossfading from the current one if `animate` is true.
+///
+/// The background stack holds two pictures; the new background is put in the hidden one, which
+/// is then made visible.
+fn apply_background(widgets: &GreeterWidgets, paintable: Option<&Paintable>, animate: bool) {
+    let stack = &widgets.ui.background;
+    let (visible, hidden) = if stack.visible_child().as_ref()
+        == Some(widgets.ui.background_a.upcast_ref::<gtk::Widget>())
+    {
+        (&widgets.ui.background_a, &widgets.ui.background_b)
     } else {
-        Ok(Some(texture))
-    }
-}
+        (&widgets.ui.background_b, &widgets.ui.background_a)
+    };
 
-async fn setup_background(model: &Greeter, widgets: &GreeterWidgets) {
-    let Some(bg_path) = model.config.get_background() else {
+    if !animate {
+        visible.set_paintable(paintable);
+        hidden.set_paintable(None::<&Paintable>);
         return;
-    };
+    }
 
-    // The method .ok() converts Result to Option, discarding the boxed error,
-    // and .flatten() flattens Option<Option<Texture>> to Option<Texture>.
-    if let Some(texture) = load_image(bg_path).await.ok().flatten() {
-        widgets.ui.background.set_paintable(Some(&texture));
-    } else {
-        let media = gtk::MediaFile::for_filename(bg_path);
-        media.set_loop(true);
-        media.play();
-        widgets.ui.background.set_paintable(Some(&media));
-    };
+    hidden.set_paintable(paintable);
+    stack.set_visible_child(hidden);
 }
 
 /// The info required to initialize the greeter
@@ -234,6 +223,9 @@ impl AsyncComponent for Greeter {
                     set_visible: !model.updates.manual_sess_mode && !model.updates.is_input(),
                     #[track(model.updates.changed(Updates::active_session_id()))]
                     set_active_id: model.updates.active_session_id.as_deref(),
+                    connect_changed[sender] => move |this| sender.input(
+                        Self::Input::SessionChanged(this.active_id())
+                    ),
                 },
                 #[template_child]
                 session_entry {
@@ -381,6 +373,13 @@ impl AsyncComponent for Greeter {
                 setup_settings(self, &widgets.window);
             }
         }
+        if model.updates.changed(Updates::background()) {
+            apply_background(
+                widgets,
+                model.updates.background.as_ref(),
+                model.updates.background_animate,
+            );
+        }
     }
 
     /// Initialize the greeter.
@@ -402,15 +401,34 @@ impl AsyncComponent for Greeter {
         widgets.ui.notif_info.set_visible(true);
 
         // cfg directives don't work inside Relm4 view! macro.
-        widgets
-            .ui
-            .background
-            .set_content_fit(match model.config.get_background_fit() {
-                BgFit::Fill => gtk::ContentFit::Fill,
-                BgFit::Contain => gtk::ContentFit::Contain,
-                BgFit::Cover => gtk::ContentFit::Cover,
-                BgFit::ScaleDown => gtk::ContentFit::ScaleDown,
-            });
+        let content_fit = match model.config.get_background_fit() {
+            BgFit::Fill => gtk::ContentFit::Fill,
+            BgFit::Contain => gtk::ContentFit::Contain,
+            BgFit::Cover => gtk::ContentFit::Cover,
+            BgFit::ScaleDown => gtk::ContentFit::ScaleDown,
+        };
+        widgets.ui.background_a.set_content_fit(content_fit);
+        widgets.ui.background_b.set_content_fit(content_fit);
+
+        // Drop the reference to the old background once a crossfade is done, so that the hidden
+        // picture doesn't keep a stale frame (or a paused video) around.
+        widgets.ui.background.connect_transition_running_notify({
+            let pictures = [
+                widgets.ui.background_a.clone(),
+                widgets.ui.background_b.clone(),
+            ];
+            move |stack| {
+                if stack.is_transition_running() {
+                    return;
+                }
+                let visible = stack.visible_child();
+                for picture in &pictures {
+                    if visible.as_ref() != Some(picture.upcast_ref()) {
+                        picture.set_paintable(None::<&Paintable>);
+                    }
+                }
+            }
+        });
 
         // Cancel any previous session, just in case someone started one.
         if let Err(err) = model.greetd_client.lock().await.cancel_session().await {
@@ -431,7 +449,23 @@ impl AsyncComponent for Greeter {
         // full-screening.
         setup_settings(&model, &root);
         setup_users_sessions(&model, &widgets);
-        setup_background(&model, &widgets).await;
+
+        // Load the background for the initially chosen session before showing the window, so that
+        // the first frame already has the right background. Later session changes (including the
+        // ones queued by `setup_users_sessions`) are handled by `SessionChanged`.
+        let initial_session = widgets
+            .ui
+            .usernames_box
+            .active_id()
+            .and_then(|user| {
+                model
+                    .cache
+                    .get_last_session(user.as_str())
+                    .map(str::to_string)
+            })
+            .or_else(|| widgets.ui.sessions_box.active_id().map(|id| id.to_string()));
+        model.init_background(initial_session).await;
+        apply_background(&widgets, model.updates.background.as_ref(), false);
 
         if input.css_path.exists() {
             debug!("Loading custom CSS from file: {}", input.css_path.display());
@@ -499,9 +533,14 @@ impl AsyncComponent for Greeter {
             Self::Input::ToggleManualUser => self
                 .updates
                 .set_manual_user_mode(!self.updates.manual_user_mode),
-            Self::Input::ToggleManualSess => self
-                .updates
-                .set_manual_sess_mode(!self.updates.manual_sess_mode),
+            Self::Input::SessionChanged(sess_id) => {
+                self.session_change_handler(&sender, sess_id.map(|id| id.to_string()))
+            }
+            Self::Input::ToggleManualSess => {
+                self.updates
+                    .set_manual_sess_mode(!self.updates.manual_sess_mode);
+                self.refresh_background(&sender);
+            }
             Self::Input::Reboot => self.reboot_click_handler(&sender),
             Self::Input::PowerOff => self.poweroff_click_handler(&sender),
         }
@@ -531,6 +570,11 @@ impl AsyncComponent for Greeter {
             Self::CommandOutput::MonitorRemoved(display_name) => {
                 self.choose_monitor(display_name.as_str(), &sender)
             }
+            Self::CommandOutput::BackgroundLoaded {
+                generation,
+                path,
+                texture,
+            } => self.background_loaded_handler(generation, path, texture),
         };
     }
 }

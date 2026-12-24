@@ -15,6 +15,14 @@ path = "/usr/share/backgrounds/greeter.jpg"
 # NOTE: This is ignored if ReGreet isn't compiled with GTK v4.8 support.
 fit = "Contain"
 
+# Per-session backgrounds, keyed by the session name shown in the sessions dropdown (the `Name=` of
+# the session's .desktop file). Sessions without an entry, as well as manually entered sessions, use
+# the global `path` above (or no background, if it is unset). Switching sessions crossfades between
+# backgrounds.
+[background.sessions]
+"Hyprland" = "/usr/share/backgrounds/hyprland.jpg"
+"Niri" = "/usr/share/backgrounds/niri.jpg"
+
 # The entries defined in this section will be passed to the session as environment variables when it is started
 [env]
 ENV_VARIABLE = "value"
