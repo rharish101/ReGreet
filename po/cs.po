@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2022 The ReGreet Authors
+#
+# SPDX-License-Identifier: 0BSD
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: ReGreet 0.5.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-29 20:55+0300\n"
+"PO-Revision-Date: 2026-12-28 00:00+0100\n"
+"Last-Translator: \n"
+"Language-Team: Czech\n"
+"Language: cs\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
+
+#: src/gui/model.rs:345 src/client.rs:26
+msgid "Password:"
+msgstr "Heslo:"
+
+#: src/gui/model.rs:347 src/client.rs:22
+msgid "One-Time Password:"
+msgstr "Jednorázové heslo:"
+
+#: src/gui/model.rs:397
+msgid "Authentication failed"
+msgstr "Ověření se nezdařilo"
+
+#: src/gui/templates.rs:76
+msgid "User:"
+msgstr "Uživatel:"
+
+#: src/gui/templates.rs:84
+msgid "Session:"
+msgstr "Prostředí:"
+
+#: src/gui/templates.rs:123
+msgid "Manually enter username"
+msgstr "Zadat uživatelské jméno ručně"
+
+#: src/gui/templates.rs:130
+msgid "Manually enter session command"
+msgstr "Zadat příkaz pro spuštění prostředí ručně"
+
+#: src/gui/templates.rs:142
+msgid "Cancel"
+msgstr "Zrušit"
+
+#: src/gui/templates.rs:149
+msgid "Login"
+msgstr "Přihlásit se"
+
+#: src/gui/templates.rs:217
+msgid "Reboot"
+msgstr "Restartovat"
+
+#: src/gui/templates.rs:222
+msgid "Power Off"
+msgstr "Vypnout"
+
+#: src/config.rs:125
+msgid "Welcome back!"
+msgstr "Vítejte zpět!"
